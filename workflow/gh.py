@@ -266,13 +266,14 @@ class GhBackend:
                 "-f",
                 f"body={arg}",
             ],
+            "delete_comment": ["gh", "api", "-X", "DELETE", f"repos/{repo}/issues/comments/{arg}"],
         }[kind]
         try:
             run(cmd)
         except GhError as error:
             # The label or assignee is already gone: the issue is in the state
             # the bot wants, and the actions after this one must still run.
-            if kind in {"label_remove", "unassign"} and error.status == 404:
+            if kind in {"label_remove", "unassign", "delete_comment"} and error.status == 404:
                 print(f"{repo}#{number}: {kind} {arg!r} already done (HTTP 404)")
                 return
             raise

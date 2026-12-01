@@ -219,6 +219,8 @@ class SimBackend:
             self.x("DELETE FROM assignees WHERE item=? AND login=?", item, arg)
         elif kind == "react":
             self.x("INSERT INTO reactions VALUES (?,?,?)", arg, BOT, REACTION)
+        elif kind == "delete_comment":
+            self.x("DELETE FROM comments WHERE id=?", arg)
         elif kind == "comment":
             self.x(
                 "INSERT INTO comments (item, author, assoc, body, created) VALUES (?,?,?,?,?)",

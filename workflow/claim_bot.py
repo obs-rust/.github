@@ -95,16 +95,36 @@ def on_pull_request(gh, repo: str, event: dict, now: datetime, dry_run: bool = F
             )
     elif pr_claims.LABEL in current.labels:
         actions.append(("label_remove", pr_claims.LABEL))
+    actions += title_note_actions(repo, pr, current)
     for action in actions:
         try:
             apply(gh, repo, pr["number"], [action], dry_run)
         except GhError as error:
-            if action[0] not in {"label_add", "label_remove", "comment", "react"}:
+            if action[0] not in {"label_add", "label_remove", "comment", "react", "delete_comment"}:
                 raise
             log(f"::warning::{repo}#{pr['number']}: {action[0]} failed: {error}")
     if reasons:
         report(reasons)
     return not reasons
+
+
+def title_note_actions(repo: str, pr: dict, current) -> list[tuple]:
+    """Keep one comment while a closing keyword is only in the title (#38).
+
+    A note, not a conflict: it never fails the check. A fork PR's token
+    cannot comment, so the note also goes to the check as a warning.
+    """
+    refs = pr_claims.title_only(repo, pr)
+    notes = [c for c in current.comments if c.body.startswith(pr_claims.TITLE_MARKER)]
+    note = pr_claims.title_note(repo, refs) if refs else None
+    if note:
+        data = note.removeprefix(pr_claims.TITLE_MARKER).strip()
+        print(f"::warning title=Closing keyword in the title::{data}", flush=True)
+    # The same note stays; a stale one (other issues, or none) goes.
+    actions = [("delete_comment", c.id) for c in notes if c.body != note]
+    if note and not any(c.body == note for c in notes):
+        actions.append(("comment", note))
+    return actions
 
 
 HOW_TO_FIX = (
