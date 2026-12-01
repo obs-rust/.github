@@ -6,23 +6,59 @@ from workflow import claims
 
 LABEL = "claim-conflict"
 MARKER = "<!-- obs-rust:pr-claim-check -->"
-CLOSING = re.compile(
-    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+"
+TITLE_MARKER = "<!-- obs-rust:pr-title-keyword -->"
+TARGET = (
     r"(?:(?P<repo>[\w.-]+/[\w.-]+)?#(?P<number>\d+)"
-    r"|https://github\.com/(?P<urlrepo>[\w.-]+/[\w.-]+)/issues/(?P<urlnumber>\d+))",
-    re.IGNORECASE,
+    r"|https://github\.com/(?P<urlrepo>[\w.-]+/[\w.-]+)/issues/(?P<urlnumber>\d+))"
 )
+CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+" + TARGET, re.IGNORECASE)
+# `Refs #N` is the documented way to name an issue a PR does not complete.
+REFS = re.compile(r"\brefs?\s*:?\s+" + TARGET, re.IGNORECASE)
 
 
-def references(repo, body):
+def _matches(pattern, repo, text):
     # Examples in fenced code or inline code do not close GitHub issues.
-    body = re.sub(r"```.*?```|`[^`\n]*`|<!--.*?-->", "", body or "", flags=re.S)
+    text = re.sub(r"```.*?```|`[^`\n]*`|<!--.*?-->", "", text or "", flags=re.S)
     return sorted(
         {
             (m["repo"] or m["urlrepo"] or repo, int(m["number"] or m["urlnumber"]))
-            for m in CLOSING.finditer(body)
+            for m in pattern.finditer(text)
         }
     )
+
+
+def references(repo, body):
+    return _matches(CLOSING, repo, body)
+
+
+def title_only(repo, pr):
+    """Closing references in the PR title that the body does not name.
+
+    GitHub links issues only from the body, so the merge does not close
+    these (#38). A body that names the issue with `Refs` chose not to close
+    it, which is fine; a bare `(#N)` in the body links nothing.
+    """
+    body = pr.get("body")
+    named = set(references(repo, body)) | set(_matches(REFS, repo, body))
+    return [ref for ref in references(repo, pr.get("title")) if ref not in named]
+
+
+def title_note(repo, refs):
+    names = [_name(repo, r) for r in refs]
+    fixes = ", ".join(f"`Fixes {n}`" for n in names)
+    return (
+        TITLE_MARKER
+        + f"\nThe title has a closing keyword for {', '.join(names)}, but GitHub links "
+        + "issues only from closing keywords in the PR body, so the merge will not close "
+        + ("it" if len(refs) == 1 else "them")
+        + f". Add {fixes} to the body, or `Refs` if this PR does not complete the issue. "
+        + "This comment goes away when the body is fixed."
+    )
+
+
+def _name(repo, ref):
+    target, number = ref
+    return f"#{number}" if target == repo else f"{target}#{number}"
 
 
 def exempt(files):
@@ -35,7 +71,9 @@ def exempt(files):
 
 
 def conflicts(gh, repo, pr):
-    refs = references(repo, pr.get("body"))
+    # A title-only keyword does not close the issue, but it says the author
+    # means to: check its claim too, so the title cannot skip this check.
+    refs = sorted(set(references(repo, pr.get("body"))) | set(title_only(repo, pr)))
     if not refs or exempt(gh.pr_files(repo, pr["number"])):
         return []
     reasons = []

@@ -106,6 +106,11 @@ conflicting issue fails that job, adds `claim-conflict`, and posts one comment.
 Correct the body or issue state and synchronize/reopen the PR to recheck; a
 successful recheck clears the label. Documentation-only and CI/test-only path
 changes are exempt. `Refs` does not promise closure and is not checked.
+GitHub links issues only from closing keywords in the PR body, never the
+title. When the title has `Fixes #N` and the body names neither `Fixes #N`
+nor `Refs #N`, the bot posts one comment (and a check warning) asking for
+the body line, removes it once the body is fixed, and checks the claim on
+#N as if the body closed it (#38).
 The coordinator also rechecks live issue state before recommending enqueue,
 so a closure or reassignment after the PR event cannot silently pass.
 Callers must subscribe to the PR events above; a caller that only subscribes
