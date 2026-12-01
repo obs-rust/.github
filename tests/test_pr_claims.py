@@ -222,6 +222,39 @@ class TitleOnlyClosingKeyword(PrEvents, unittest.TestCase):
         self.assertIn("claim-conflict", self.w.labels(R, pr))
         self.assertTrue(any("bob" in b for b in self.w.bot_comments(R, pr)))
 
+    def test_a_revert_of_a_fixes_title_gets_no_note_and_no_conflict(self):
+        # The issue the reverted PR fixed is closed; a revert must still land.
+        issue = self.claimed()
+        self.w.close(R, issue)
+        event = self.event(
+            "Reverts obs-rust/obs-studio#1234", title=f'Revert "A fix (Fixes #{issue})"'
+        )
+        self.assertTrue(self.check(event))
+        pr = event["pull_request"]["number"]
+        self.assertEqual(self.w.bot_comments(R, pr), [])
+        self.assertNotIn("claim-conflict", self.w.labels(R, pr))
+
+    def test_an_exempt_docs_pr_still_gets_the_note(self):
+        self.w.gh.pr_files.return_value = ["docs/guide.md"]
+        issue = self.w.open_issue(R)
+        event = self.event("", title=f"docs: a guide (Fixes #{issue})")
+        self.assertTrue(self.check(event))
+        pr = event["pull_request"]["number"]
+        self.assertEqual(len(self.title_notes(pr)), 1)
+        self.assertNotIn("claim-conflict", self.w.labels(R, pr))
+
+    def test_a_changed_title_replaces_the_note(self):
+        first, second = self.claimed(), self.claimed()
+        event = self.event("", title=f"A fix (Fixes #{first})")
+        self.check(event)
+        event["action"] = "edited"
+        event["pull_request"]["title"] = f"A fix (Fixes #{second})"
+        self.check(event)
+        notes = self.title_notes(event["pull_request"]["number"])
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"#{second}", notes[0])
+        self.assertNotIn(f"`Fixes #{first}`", notes[0])
+
 
 class RestClaimActions(unittest.TestCase):
     def test_pr_label_add_uses_the_issues_rest_permission(self):

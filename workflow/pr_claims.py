@@ -38,9 +38,14 @@ def title_only(repo, pr):
     these (#38). A body that names the issue with `Refs` chose not to close
     it, which is fine; a bare `(#N)` in the body links nothing.
     """
+    title = pr.get("title") or ""
+    # GitHub titles a revert `Revert "<original title>"`: the original's
+    # keyword names an issue the revert does not close (it is often closed).
+    if title.startswith('Revert "'):
+        return []
     body = pr.get("body")
     named = set(references(repo, body)) | set(_matches(REFS, repo, body))
-    return [ref for ref in references(repo, pr.get("title")) if ref not in named]
+    return [ref for ref in references(repo, title) if ref not in named]
 
 
 def title_note(repo, refs):
