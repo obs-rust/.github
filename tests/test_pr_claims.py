@@ -3,24 +3,27 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from workflow import claim_bot, coordinator
+from workflow import claim_bot, coordinator, pr_claims
 from workflow.sim import World
 
 R = "obs-studio"
 
 
-class PullRequestClaims(unittest.TestCase):
+class PrEvents:
+    """A simulated world and the PR events the claim bot gets."""
+
     def setUp(self):
         self.w = World()
         self.addCleanup(self.w.shutdown)
         self.w.gh.pr_files = Mock(return_value=["rust/obs-util/src/lib.rs"])
 
-    def event(self, body, author="alice", action="opened", labels=()):
+    def event(self, body, author="alice", action="opened", labels=(), title="A change"):
         pr = self.w.open_pr(R, author)
         return {
             "action": action,
             "pull_request": {
                 "number": pr,
+                "title": title,
                 "body": body,
                 "user": {"login": author},
                 "labels": [{"name": label} for label in labels],
@@ -31,6 +34,8 @@ class PullRequestClaims(unittest.TestCase):
     def check(self, event):
         return claim_bot.on_pull_request(self.w.gh, R, event, self.w.now)
 
+
+class PullRequestClaims(PrEvents, unittest.TestCase):
     def test_closed_duplicate_is_flagged_even_with_same_account_assignment(self):
         issue = self.w.open_issue(R, labels={"ready"})
         self.w.comment(R, issue, "alice", "Claiming: original")
@@ -151,6 +156,73 @@ class PullRequestClaims(unittest.TestCase):
         self.assertFalse(self.check(self.event(f"Fixes #{issue}")))
 
 
+class TitleOnlyClosingKeyword(PrEvents, unittest.TestCase):
+    """obs-rust/.github#38: GitHub links issues only from closing keywords in
+    the PR body. obs-rust/obs-studio#5982, #5969 and #5987 named their issue
+    only in the title, and the issues stayed open after the merge."""
+
+    def claimed(self, user="alice"):
+        issue = self.w.open_issue(R, labels={"ready"})
+        self.w.comment(R, issue, user, "Claiming: fix")
+        return issue
+
+    def title_notes(self, pr):
+        return [b for b in self.w.bot_comments(R, pr) if b.startswith(pr_claims.TITLE_MARKER)]
+
+    def test_a_title_only_keyword_gets_one_comment(self):
+        issue = self.claimed()
+        event = self.event("Summary of the change", title=f"win-capture: a fix (Fixes #{issue})")
+        self.assertTrue(self.check(event))
+        event["action"] = "synchronize"
+        self.assertTrue(self.check(event))
+        pr = event["pull_request"]["number"]
+        notes = self.title_notes(pr)
+        self.assertEqual(len(notes), 1)
+        self.assertIn(f"`Fixes #{issue}`", notes[0])
+        self.assertIn("body", notes[0])
+        self.assertNotIn("claim-conflict", self.w.labels(R, pr))
+
+    def test_a_body_with_fixes_or_refs_gets_no_comment(self):
+        for body in ("Fixes #{n}", "Refs #{n}", "Refs: #{n}"):
+            with self.subTest(body=body):
+                issue = self.claimed()
+                event = self.event(body.format(n=issue), title=f"A fix (Fixes #{issue})")
+                self.check(event)
+                self.assertEqual(self.title_notes(event["pull_request"]["number"]), [])
+
+    def test_a_bare_reference_in_the_body_still_gets_a_comment(self):
+        # obs-rust/obs-studio#5969: "(#4455)" in the body links nothing.
+        issue = self.claimed()
+        event = self.event(f"Follow-up (#{issue})", title=f"A fix (Fixes #{issue})")
+        self.check(event)
+        self.assertEqual(len(self.title_notes(event["pull_request"]["number"])), 1)
+
+    def test_a_fixed_body_removes_the_comment(self):
+        issue = self.claimed()
+        event = self.event("", title=f"A fix (Fixes #{issue})")
+        self.check(event)
+        pr = event["pull_request"]["number"]
+        self.assertEqual(len(self.title_notes(pr)), 1)
+        event["action"] = "edited"
+        event["pull_request"]["body"] = f"Fixes #{issue}"
+        self.check(event)
+        self.assertEqual(self.title_notes(pr), [])
+
+    def test_a_keyword_in_backticks_in_the_title_is_ignored(self):
+        issue = self.claimed()
+        event = self.event("", title=f"docs: explain `Fixes #{issue}`")
+        self.check(event)
+        self.assertEqual(self.title_notes(event["pull_request"]["number"]), [])
+
+    def test_a_title_only_reference_gets_the_claim_check(self):
+        issue = self.claimed(user="bob")
+        event = self.event("", title=f"A fix (Fixes #{issue})")
+        self.assertFalse(self.check(event))
+        pr = event["pull_request"]["number"]
+        self.assertIn("claim-conflict", self.w.labels(R, pr))
+        self.assertTrue(any("bob" in b for b in self.w.bot_comments(R, pr)))
+
+
 class RestClaimActions(unittest.TestCase):
     def test_pr_label_add_uses_the_issues_rest_permission(self):
         from workflow.gh import GhBackend
@@ -186,6 +258,16 @@ class RestClaimActions(unittest.TestCase):
                 "-f",
                 "body=one\ntwo",
             ],
+        )
+
+    def test_delete_comment_uses_the_issues_rest_permission(self):
+        from workflow.gh import GhBackend
+
+        with patch("workflow.gh.run", return_value="") as run:
+            GhBackend().apply_issue("obs-rust/obs-studio", 3519, ("delete_comment", 42))
+        self.assertEqual(
+            run.call_args.args[0],
+            ["gh", "api", "-X", "DELETE", "repos/obs-rust/obs-studio/issues/comments/42"],
         )
 
     def test_label_remove_encodes_its_path_component(self):
