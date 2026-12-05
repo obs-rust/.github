@@ -43,7 +43,7 @@ class PullRequestClaims(PrEvents, unittest.TestCase):
         event = self.event(f"Fixes #{issue}")
         self.check(event)
         pr = event["pull_request"]["number"]
-        self.assertIn("claim-conflict", self.w.labels(R, pr))
+        self.assertNotIn("claim-conflict", self.w.labels(R, pr))
         self.assertIn("closed", self.w.bot_comments(R, pr)[0])
 
     def test_an_event_that_runs_after_the_merge_writes_nothing(self):
@@ -65,7 +65,7 @@ class PullRequestClaims(PrEvents, unittest.TestCase):
         self.w.gh.apply_issue(R, issue, ("assign", "alice"))
         event = self.event(f"Closes #{issue}")
         self.check(event)
-        self.assertIn("claim-conflict", self.w.labels(R, event["pull_request"]["number"]))
+        self.assertNotIn("claim-conflict", self.w.labels(R, event["pull_request"]["number"]))
 
     def test_claimed_issue_without_ready_is_flagged(self):
         issue = self.w.open_issue(R, labels={"ready"})
@@ -126,7 +126,7 @@ class PullRequestClaims(PrEvents, unittest.TestCase):
 
     def test_unavailable_reference_is_a_conflict_not_an_exception(self):
         event = self.event("Fixes #999999")
-        self.assertFalse(self.check(event))
+        self.assertTrue(self.check(event))
         pr = event["pull_request"]["number"]
         self.assertIn("could not be read", self.w.bot_comments(R, pr)[0])
 
@@ -153,7 +153,11 @@ class PullRequestClaims(PrEvents, unittest.TestCase):
         self.w.advance(hours=1)
         self.w.gh.apply_issue(R, issue, ("unassign", "bob"))
         self.w.gh.apply_issue(R, issue, ("assign", "alice"))
-        self.assertFalse(self.check(self.event(f"Fixes #{issue}")))
+        event = self.event(f"Fixes #{issue}")
+        self.assertTrue(self.check(event))
+        self.assertIn(
+            "no accepted Claiming", self.w.bot_comments(R, event["pull_request"]["number"])[0]
+        )
 
 
 class TitleOnlyClosingKeyword(PrEvents, unittest.TestCase):
@@ -217,9 +221,9 @@ class TitleOnlyClosingKeyword(PrEvents, unittest.TestCase):
     def test_a_title_only_reference_gets_the_claim_check(self):
         issue = self.claimed(user="bob")
         event = self.event("", title=f"A fix (Fixes #{issue})")
-        self.assertFalse(self.check(event))
+        self.assertTrue(self.check(event))
         pr = event["pull_request"]["number"]
-        self.assertIn("claim-conflict", self.w.labels(R, pr))
+        self.assertNotIn("claim-conflict", self.w.labels(R, pr))
         self.assertTrue(any("bob" in b for b in self.w.bot_comments(R, pr)))
 
     def test_a_revert_of_a_fixes_title_gets_no_note_and_no_conflict(self):

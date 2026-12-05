@@ -47,10 +47,11 @@ class ClaimWriteErrors(unittest.TestCase):
         self.assertIn(f"{method} {path} -> HTTP 403", output.getvalue())
         return result, backend
 
-    def test_label_add_403_continues_and_conflict_exits_one(self):
-        result, backend = self.pr_main("label_add", ["real conflict"])
-        self.assertEqual(result, 1)
-        self.assertEqual(backend.apply_issue.call_count, 2)
+    def test_comment_403_continues_and_conflict_exits_zero(self):
+        # Claims are advisory: a conflict never fails the check.
+        result, backend = self.pr_main("comment", ["real conflict"])
+        self.assertEqual(result, 0)
+        self.assertEqual(backend.apply_issue.call_count, 1)
         self.assertEqual(backend.apply_issue.call_args.args[2][0], "comment")
 
     def test_label_remove_403_continues_and_clean_exits_zero(self):
@@ -181,21 +182,21 @@ class ForkPrExplanation(unittest.TestCase):
                     text = f.read()
         return result, output.getvalue(), text
 
-    def test_a_conflict_is_explained_on_the_failed_check_when_writes_fail(self):
+    def test_a_conflict_is_an_advisory_warning_when_writes_fail(self):
         reason = "obs-rust/obs-studio#5134 has no active claim"
         result, stdout, summary = self.run_check([reason])
-        self.assertEqual(result, 1)
-        errors = [line for line in stdout.splitlines() if line.startswith("::error")]
+        self.assertEqual(result, 0)
+        errors = [line for line in stdout.splitlines() if line.startswith("::warning")]
         self.assertEqual(len(errors), 1, stdout)
         self.assertIn(reason, errors[0])
-        self.assertIn("Claiming:", errors[0])
+        self.assertIn("does not block", errors[0])
         self.assertIn(reason, summary)
-        self.assertIn("Claiming:", summary)
+        self.assertIn("does not block", summary)
 
     def test_an_annotation_keeps_a_multi_line_explanation_on_one_line(self):
         reasons = ["#1 is not ready", "#2 has no active claim"]
         _, stdout, _ = self.run_check(reasons)
-        error = next(line for line in stdout.splitlines() if line.startswith("::error"))
+        error = next(line for line in stdout.splitlines() if line.startswith("::warning"))
         self.assertIn("#1 is not ready%0A", error)
         self.assertIn("#2 has no active claim", error)
 

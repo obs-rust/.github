@@ -79,22 +79,22 @@ def on_pull_request(gh, repo: str, event: dict, now: datetime, dry_run: bool = F
     if current.closed:
         log(f"{repo}#{pr['number']}: closed since the event; nothing to check")
         return True
+    # Claims are a voluntary coordination aid, not a merge policy: a PR that
+    # closes an unready, unclaimed or someone else's issue gets one advisory
+    # note and a check warning, never a failed check or a blocking label.
     reasons = pr_claims.conflicts(gh, repo, pr)
     actions = []
-    if reasons:
-        if pr_claims.LABEL not in current.labels:
-            actions.append(("label_add", pr_claims.LABEL))
-        if not any(c.body.startswith(pr_claims.MARKER) for c in current.comments):
-            actions.append(
-                (
-                    "comment",
-                    pr_claims.MARKER
-                    + "\nClaim conflict: keep this PR out of the merge queue until resolved.\n\n"
-                    + "\n".join("- " + reason for reason in reasons),
-                )
-            )
-    elif pr_claims.LABEL in current.labels:
+    if pr_claims.LABEL in current.labels:
         actions.append(("label_remove", pr_claims.LABEL))
+    if reasons and not any(c.body.startswith(pr_claims.MARKER) for c in current.comments):
+        actions.append(
+            (
+                "comment",
+                pr_claims.MARKER
+                + "\nClaim note (advisory, does not block merging):\n\n"
+                + "\n".join("- " + reason for reason in reasons),
+            )
+        )
     actions += title_note_actions(repo, pr, current)
     for action in actions:
         try:
@@ -105,7 +105,7 @@ def on_pull_request(gh, repo: str, event: dict, now: datetime, dry_run: bool = F
             log(f"::warning::{repo}#{pr['number']}: {action[0]} failed: {error}")
     if reasons:
         report(reasons)
-    return not reasons
+    return True
 
 
 def title_note_actions(repo: str, pr: dict, current) -> list[tuple]:
@@ -128,14 +128,13 @@ def title_note_actions(repo: str, pr: dict, current) -> list[tuple]:
 
 
 HOW_TO_FIX = (
-    "Comment `Claiming: <plan>` on the issue (it must be Ready), ask a maintainer "
-    "for `/reassign`, or change the closing reference to `Refs #N`. Then push or "
-    "edit the PR to run this check again."
+    "Claims are voluntary and this does not block merging. To coordinate, comment "
+    "`Claiming: <plan>` on the issue, or use `Refs #N` for partial work."
 )
 
 
 def report(reasons: list[str]) -> None:
-    """Show the conflict on the failed check itself (#34).
+    """Show the advisory claim note on the check itself (#34).
 
     A fork PR's token cannot label or comment (HTTP 403), so the annotation
     and the step summary are the only places a fork author sees the reasons.
@@ -144,11 +143,11 @@ def report(reasons: list[str]) -> None:
     # Workflow command data: escape % and line breaks, one command per line.
     data = f"{listed}\n\n{HOW_TO_FIX}"
     data = data.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print(f"::error title=Claim conflict::{data}", flush=True)
+    print(f"::warning title=Claim note::{data}", flush=True)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(f"## Claim conflict\n\n{listed}\n\n{HOW_TO_FIX}\n")
+            f.write(f"## Claim note (advisory)\n\n{listed}\n\n{HOW_TO_FIX}\n")
 
 
 def sweep(gh, repo: str, now: datetime, dry_run: bool = False) -> None:
