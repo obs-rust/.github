@@ -286,11 +286,6 @@ def main() -> int:
         return 0
     held = lease.held_by_others(gh, args.owner, now)
     items = gh.items(args.org)
-    for item in items:
-        if item.kind == "pr" and item.state == "OPEN" and not item.in_queue:
-            repo = item.repo if "/" in item.repo else f"{args.org}/{item.repo}"
-            if pr_claims.conflicts(gh, repo, gh.pull_request(repo, item.number)):
-                item.labels.add(pr_claims.LABEL)
     work = tasks(items, gh.red_branches(args.org), now, held, gh.no_runner_runs(args.org))
     incidents = gh.incidents()
     if args.json:
