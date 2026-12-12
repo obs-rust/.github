@@ -120,6 +120,13 @@ def only_no_runner(jobs: list[dict]) -> bool:
     )
 
 
+def human_reviews(nodes: list[dict]) -> int:
+    """Reviews by people. Copilot posts "unable to review ... insufficient
+    quota" as a review, and counting it hid unreviewed fork PRs from the work
+    list (obs-studio#6431, #6482)."""
+    return sum(1 for n in nodes if ((n.get("author") or {}).get("__typename")) != "Bot")
+
+
 INCIDENTS_URL = "https://www.githubstatus.com/api/v2/incidents/unresolved.json"
 INCIDENTS_TIMEOUT = 5  # seconds; the work list must not wait on a status page
 
@@ -417,7 +424,7 @@ class GhBackend:
             "pullRequests",
             common
             + """
-            isDraft isInMergeQueue mergeQueueEntry { state } mergeStateStatus reviews(first: 1) { totalCount }
+            isDraft isInMergeQueue mergeQueueEntry { state } mergeStateStatus reviews(first: 20) { nodes { author { __typename } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }""",
             volatile="states: OPEN",
         )
@@ -448,7 +455,7 @@ class GhBackend:
                     queue_state=(n.get("mergeQueueEntry") or {}).get("state", ""),
                     merge_state=n["mergeStateStatus"],
                     checks=rollup.get("state", ""),
-                    reviews=n["reviews"]["totalCount"],
+                    reviews=human_reviews(n["reviews"]["nodes"]),
                     merge_queue=repo in self.queued,
                 )
             )

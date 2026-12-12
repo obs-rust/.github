@@ -14,7 +14,7 @@ import unittest
 from datetime import timedelta
 
 from workflow import coordinator
-from workflow.gh import github_incidents, only_no_runner
+from workflow.gh import github_incidents, human_reviews, only_no_runner
 from workflow.sim import World
 
 R = "obs-studio"
@@ -168,6 +168,37 @@ class NoCiRepos(Case):
 
     def test_checks_gate_is_closed_without_ci(self):
         self.assertFalse(coordinator.green(0, 0, 0))
+
+
+class ForkPullRequests(Case):
+    """Fork PRs wait for a maintainer to approve their runs (obs-studio#6441, #6482)."""
+
+    def test_reviewed_pr_without_ci_in_a_queue_repo_needs_its_ci_started(self):
+        # Approval-pending runs report no checks at all, not PENDING, and a
+        # reviewed PR then fell off the list until it went 72 h stale.
+        n = self.w.open_pr(R, "alice")
+        self.w.no_ci(R, n)
+        self.w.review(R, n)
+        self.assertEqual(self.kinds(n), [])  # checks may simply not have registered yet
+        self.w.advance(minutes=15)
+        self.assertEqual(self.kinds(n), ["start-ci"])
+        self.w.push(R, n)  # the runs were approved: checks are PENDING
+        self.assertEqual(self.kinds(n), [])
+
+    def test_start_ci_ranks_before_review(self):
+        n = self.w.open_pr(R, "alice")
+        self.w.no_ci(R, n)
+        self.w.advance(minutes=15)
+        self.assertEqual(self.kinds(n), ["start-ci"])
+        self.assertLess(coordinator.ORDER.index("start-ci"), coordinator.ORDER.index("review"))
+
+    def test_bot_reviews_do_not_count(self):
+        # Copilot posts "unable to review ... insufficient quota" as a review.
+        nodes = [{"author": {"__typename": "Bot", "login": "copilot-pull-request-reviewer"}}]
+        self.assertEqual(human_reviews(nodes), 0)
+        nodes.append({"author": {"__typename": "User", "login": "zackees"}})
+        self.assertEqual(human_reviews(nodes), 1)
+        self.assertEqual(human_reviews([{"author": None}]), 1)  # a deleted account
 
 
 class FlowTestFindings(Case):
@@ -496,6 +527,8 @@ class OrderAndReport(Case):
         loc = self.w.open_pr("obs-rust/obs-deps", "kim")
         self.w.no_ci("obs-rust/obs-deps", loc)
         self.w.review("obs-rust/obs-deps", loc)
+        fork = self.w.open_pr(R, "lee")  # runs wait for approval
+        self.w.no_ci(R, fork)
         self.w.advance(hours=1)
         self.assertEqual(self.kinds(), coordinator.ORDER)
         del inv, stalled, tri, dec, rev

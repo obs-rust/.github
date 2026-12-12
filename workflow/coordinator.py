@@ -21,6 +21,8 @@ Order, most urgent first:
   requeue        a PR left the merge queue with a conflict: rebase, re-queue
   fix-ci         a ready PR's checks fail: rerun a flake, fix a mechanical
                  failure, or comment the cause for the author
+  start-ci       a PR in a merge-queue repo has no checks at all: a fork PR
+                 whose runs wait for approval, or a head GitHub never ran
   enqueue        a green, mergeable PR is not in the merge queue
   merge          a green, reviewed PR in a repo with no merge queue
   merge-local    a reviewed PR in a repo with no PR CI: run its tests, then merge
@@ -56,6 +58,7 @@ ORDER = [
     "claim-conflict",
     "requeue",
     "fix-ci",
+    "start-ci",
     "enqueue",
     "merge",
     "merge-local",
@@ -87,6 +90,11 @@ HOW = {
     "fix-ci": "Run still in progress (logs locked)? Skip it this tick. Read the failed job log. Flake: `gh run rerun <run> --failed`. Lint, format, "
     "a count or a ledger line: push a `fixup:` commit. A real failure in the PR's "
     "logic: comment the cause and the log line for the author.",
+    "start-ci": "No check has reported on this PR. A fork PR's runs wait for a maintainer: "
+    "`gh run list -R obs-rust/<repo> --branch <head> -w Pull -L 1` shows `action_required`. "
+    "Read the diff first (anything under .github/, ci/ or a build script runs on our runners); "
+    "then `gh api -X POST repos/obs-rust/<repo>/actions/runs/<run id>/approve`. A head "
+    "with no Pull run at all (or only a `startup_failure`): close and reopen the PR, then approve.",
     "enqueue": "`gh pr merge <N> -R obs-rust/<repo> --auto`, then confirm it is queued: "
     '`gh api graphql -f query=\'{repository(owner:"obs-rust",name:"<repo>")'
     "{pullRequest(number:<N>){isInMergeQueue}}}'`.",
@@ -118,6 +126,7 @@ HOW = {
 }
 STALLED_HOURS = board.STALLED_HOURS
 TRIAGE_GRACE = timedelta(hours=1)  # give the reporter time to finish the issue
+START_CI_GRACE = timedelta(minutes=15)  # checks register a few minutes after a push
 
 
 @dataclass
@@ -158,6 +167,8 @@ def pr_task(item: Item, now: datetime) -> str | None:
         return "rebase"
     if not item.merge_queue and not item.checks and item.merge_state in ("CLEAN", "UNSTABLE"):
         return "merge-local" if item.reviews else "review"  # no CI will ever report
+    if item.merge_queue and not item.checks and now - item.updated >= START_CI_GRACE:
+        return "start-ci"  # approval-pending runs report no checks, not PENDING
     if item.merge_state == "CLEAN" and item.checks == "SUCCESS":
         if item.merge_queue:
             return "enqueue"
