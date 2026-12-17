@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://obs-rust.com"><img src="https://obs-rust.com/assets/obs-rust-badge.svg" width="160" alt="OBS Rust logo"></a>
+  <a href="https://obs-rust.com"><img src="https://obs-rust.com/assets/obs-rust-logo.png" width="160" alt="OBS Rust logo"></a>
 </p>
 
 <h1 align="center">OBS&nbsp;RUST</h1>
