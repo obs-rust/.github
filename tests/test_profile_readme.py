@@ -14,8 +14,11 @@ class ProfileReadmeTest(unittest.TestCase):
     def setUp(self) -> None:
         self.text = PROFILE_README.read_text(encoding="utf-8")
 
-    def test_no_deleted_logo_asset(self) -> None:
-        self.assertNotIn("obs-rust-bot-logo.png", self.text)
+    def test_uses_official_logo_not_robot_mascot(self) -> None:
+        self.assertIn("https://obs-rust.com/assets/obs-rust-logo.png", self.text)
+        for retired in ("obs-rust-bot-logo", "obs-rust-bot-badge", "obs-rust-badge"):
+            with self.subTest(retired=retired):
+                self.assertNotIn(retired, self.text)
 
     def test_no_stale_not_started_claims(self) -> None:
         self.assertNotIn("the Rust work is ahead of us", self.text)
