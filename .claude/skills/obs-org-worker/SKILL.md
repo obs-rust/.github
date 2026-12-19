@@ -95,6 +95,12 @@ first, then the fix. A repo whose CI never compiles the change (obs-browser:
 clang-format only) gets a line in the PR saying what was and wasn't built. Open the PR as a draft as soon as RED exists, with
 `Fixes #<N>` so the board links it.
 
+Before marking an obs-studio PR that adds a visual feature ready, link the
+[Linux evidence required by obs-studio's AGENTS.md](https://github.com/obs-rust/obs-studio/blob/master/AGENTS.md#evidence-for-new-visual-features).
+Use the OBS MCP to record a short video when the behavior needs to be seen
+in motion or during interaction. A screenshot or focused automated check
+is enough when it demonstrates the feature.
+
 ## 5. Land it, then move on
 
 Does the repo have a merge queue?
