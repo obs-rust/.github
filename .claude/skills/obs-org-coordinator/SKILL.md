@@ -139,6 +139,12 @@ Correctness, RED then GREEN, the repo's required test tiers, the features
 ledger, the repo's AGENTS.md. Post the findings as a PR review. Fix small
 mechanical issues yourself as a fixup commit; leave design to the author.
 
+For obs-studio PRs that add a visual feature, check the
+[Linux evidence required by obs-studio's AGENTS.md](https://github.com/obs-rust/obs-studio/blob/master/AGENTS.md#evidence-for-new-visual-features).
+Ask for an OBS MCP video when motion, timing, or interaction needs to be
+shown. Accept a screenshot or focused automated check when it demonstrates
+the feature.
+
 One review per PR per tick: check `gh pr view <N> --json reviews` first, so
 a second coordinator (or your retry) doesn't post a duplicate. GitHub won't
 let you approve a PR opened by the account you run as: post a `--comment`
