@@ -85,7 +85,8 @@ HOW = {
     "requeue": "UNMERGEABLE in the queue: read its merge-group run; a semantic clash "
     "with master (a new lint, a renamed helper) needs a fixup: dequeue, push, `--auto`. "
     "The queue ejected it (or it conflicts): rebase on the default branch, "
-    "keep both sides of list conflicts (docs/features.md), push with "
+    "move a new docs/features.md entry that conflicts to docs/features.d/<issue>.md, "
+    "keep both sides of other list conflicts, push with "
     "--force-with-lease, then `gh pr merge <N> --auto` again.",
     "fix-ci": "Run still in progress (logs locked)? Skip it this tick. Read the failed job log. Flake: `gh run rerun <run> --failed`. Lint, format, "
     "a count or a ledger line: push a `fixup:` commit. A real failure in the PR's "
