@@ -23,7 +23,12 @@ TTL = timedelta(hours=2)
 
 
 def key(kind: str, repo: str, number: int) -> str:
-    return f"{repo.split('/')[-1]}/{number}/{kind}"
+    # Git rejects dot-prefixed ref components (including our own .github).
+    # The first character of a GitHub repo name cannot be @.
+    name = repo.split("/")[-1]
+    if name.startswith("."):
+        name = "@" + name
+    return f"{name}/{number}/{kind}"
 
 
 def take(gh, k: str, owner: str, now: datetime) -> tuple[bool, str]:

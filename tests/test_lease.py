@@ -73,6 +73,12 @@ class LeaseTest(unittest.TestCase):
     def test_key_drops_the_org(self):
         self.assertEqual(lease.key("review", "obs-rust/obs-studio", 7), "obs-studio/7/review")
 
+    def test_dotgithub_can_lease_its_own_work(self):
+        k = lease.key("review", "obs-rust/.github", 48)
+        self.assertEqual(k, lease.key("review", ".github", 48))
+        self.assertFalse(k.startswith("."))
+        self.assertNotEqual(k, lease.key("review", "github", 48))
+
     def test_first_taker_wins_second_is_told_who(self):
         self.assertEqual(lease.take(self.gh, self.k, "a", self.now), (True, "a"))
         self.assertEqual(lease.take(self.gh, self.k, "b", self.now), (False, "a"))
