@@ -330,7 +330,7 @@ class GhBackend:
     def leases(self, key: str = "") -> dict[str, tuple[str, datetime]]:
         # Only the org inventory needs every commit. For take/done GitHub
         # matches prefixes, so discard sibling refs before loading metadata.
-        refs = rest(f"repos/{LEASE_REPO}/git/matching-refs/leases/{key}", paginate=False)
+        refs = rest(f"repos/{LEASE_REPO}/git/matching-refs/leases/{quote(key)}", paginate=False)
         out = {}
         for ref in refs:
             if key and ref["ref"] != f"refs/leases/{key}":
@@ -346,10 +346,15 @@ class GhBackend:
     def delete_lease(self, key: str) -> None:
         # A retry could delete a new holder's lease if the first delete
         # succeeded but its response was lost. Report the error instead.
-        subprocess.run(
-            ["gh", "api", "-X", "DELETE", f"repos/{LEASE_REPO}/git/refs/leases/{key}"],
-            check=True,
-        )
+        path = f"repos/{LEASE_REPO}/git/refs/leases/{quote(key)}"
+        proc = subprocess.run(["gh", "api", "-X", "DELETE", path], capture_output=True, text=True)
+        if proc.returncode:
+            match = re.search(r"HTTP (\d{3})", proc.stderr)
+            status = int(match[1]) if match else None
+            # Another coordinator may have removed the expired ref first.
+            if status in (404, 422) and key not in self.leases(key):
+                return
+            raise GhError("DELETE", path, status, proc.stderr.strip())
 
     # ---- board --------------------------------------------------------
 

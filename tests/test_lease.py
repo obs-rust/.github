@@ -56,6 +56,25 @@ class LiveLeaseReads(unittest.TestCase):
         self.assertEqual(cli.call_count, 1)
 
     @mock.patch("workflow.gh.subprocess.run")
+    def test_concurrent_deletion_is_not_retried(self, cli):
+        cli.side_effect = [
+            mock.Mock(returncode=1, stderr="missing (HTTP 422)"),
+            mock.Mock(returncode=0, stdout="[]"),
+        ]
+        gh.GhBackend().delete_lease("obs-studio/7/review#1")
+        self.assertEqual(cli.call_count, 2)
+        self.assertTrue(cli.call_args_list[0].args[0][-1].endswith("/review%231"))
+        self.assertTrue(cli.call_args_list[1].args[0][-1].endswith("/review%231"))
+        self.assertNotIn("DELETE", cli.call_args_list[1].args[0])
+
+    @mock.patch("workflow.gh.subprocess.run")
+    def test_delete_permission_failure_is_reported_once(self, cli):
+        cli.return_value = mock.Mock(returncode=1, stderr="denied (HTTP 403)")
+        with self.assertRaises(gh.GhError):
+            gh.GhBackend().delete_lease("obs-studio/7/review")
+        self.assertEqual(cli.call_count, 1)
+
+    @mock.patch("workflow.gh.subprocess.run")
     def test_rate_limit_is_not_an_empty_lease_list(self, cli):
         cli.return_value = mock.Mock(returncode=1, stderr="rate limit exceeded (HTTP 403)")
         with self.assertRaises(gh.GhError):
