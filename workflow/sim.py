@@ -313,7 +313,10 @@ class SimBackend:
         except sqlite3.IntegrityError:
             return False
 
-    def leases(self) -> dict[str, tuple[str, datetime]]:
+    def leases(self, key: str = "") -> dict[str, tuple[str, datetime]]:
+        if key:
+            rows = self.q("SELECT key, owner, at FROM leases WHERE key=?", key)
+            return {k: (o, parse(a)) for k, o, a in rows}
         return {k: (o, parse(a)) for k, o, a in self.q("SELECT key, owner, at FROM leases")}
 
     def delete_lease(self, key: str) -> None:
