@@ -2,14 +2,65 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import unittest
 from datetime import timedelta
+from unittest import mock
 
-from workflow import coordinator, lease
+from workflow import coordinator, gh, lease
 from workflow.sim import SimBackend, World
 
 R = "obs-studio"
+
+
+class LiveLeaseReads(unittest.TestCase):
+    @mock.patch("workflow.gh.subprocess.run")
+    def test_release_reads_only_the_exact_lease(self, cli):
+        key = "obs-studio/7/review"
+        refs = [
+            {"ref": "refs/leases/" + key + suffix, "object": {"sha": str(i)}}
+            for i, suffix in enumerate(["", "-other"])
+        ]
+        cli.side_effect = [
+            mock.Mock(returncode=0, stdout=json.dumps(refs)),
+            mock.Mock(
+                returncode=0,
+                stdout=json.dumps(
+                    {"message": json.dumps({"owner": "a", "at": "2026-12-27T22:00:00Z"})}
+                ),
+            ),
+            mock.Mock(returncode=0, stdout=""),
+        ]
+        self.assertTrue(lease.release(gh.GhBackend(), key, "a"))
+        paths = [c.args[0][-1] for c in cli.call_args_list]
+        root = f"repos/{gh.LEASE_REPO}/git"
+        self.assertEqual(
+            paths,
+            [
+                f"{root}/matching-refs/leases/{key}",
+                f"{root}/commits/0",
+                f"{root}/refs/leases/{key}",
+            ],
+        )
+
+    @mock.patch("workflow.gh.subprocess.run")
+    def test_missing_lease_ignores_similarly_named_sibling(self, cli):
+        cli.return_value = mock.Mock(
+            returncode=0,
+            stdout=json.dumps(
+                [{"ref": "refs/leases/obs-studio/7/review-other", "object": {"sha": "other"}}]
+            ),
+        )
+        self.assertFalse(lease.release(gh.GhBackend(), "obs-studio/7/review", "a"))
+        self.assertEqual(cli.call_count, 1)
+
+    @mock.patch("workflow.gh.subprocess.run")
+    def test_rate_limit_is_not_an_empty_lease_list(self, cli):
+        cli.return_value = mock.Mock(returncode=1, stderr="rate limit exceeded (HTTP 403)")
+        with self.assertRaises(gh.GhError):
+            lease.release(gh.GhBackend(), "obs-studio/7/review", "a")
+        self.assertEqual(cli.call_count, 1)
 
 
 class LeaseTest(unittest.TestCase):

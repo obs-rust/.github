@@ -30,7 +30,7 @@ def take(gh, k: str, owner: str, now: datetime) -> tuple[bool, str]:
     """Try to take the lease. Returns (taken, holder)."""
     if gh.create_lease(k, owner, now):
         return True, owner
-    held = gh.leases().get(k)
+    held = gh.leases(k).get(k)
     if held is None:  # released between our try and our look: try once more
         return (True, owner) if gh.create_lease(k, owner, now) else (False, "someone")
     holder, since = held
@@ -41,11 +41,11 @@ def take(gh, k: str, owner: str, now: datetime) -> tuple[bool, str]:
     gh.delete_lease(k)  # lapsed: take it over, still through the atomic create
     if gh.create_lease(k, owner, now):
         return True, owner
-    return False, gh.leases().get(k, ("someone", now))[0]
+    return False, gh.leases(k).get(k, ("someone", now))[0]
 
 
 def release(gh, k: str, owner: str) -> bool:
-    held = gh.leases().get(k)
+    held = gh.leases(k).get(k)
     if held is None or held[0] != owner:
         return False
     gh.delete_lease(k)

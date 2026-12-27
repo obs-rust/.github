@@ -327,15 +327,14 @@ class GhBackend:
             return False
         raise RuntimeError(f"create lease {key}: {proc.stderr.strip()}")
 
-    def leases(self) -> dict[str, tuple[str, datetime]]:
-        proc = subprocess.run(
-            ["gh", "api", f"repos/{LEASE_REPO}/git/matching-refs/leases/"],
-            capture_output=True,
-            text=True,
-        )
-        refs = json.loads(proc.stdout) if proc.returncode == 0 else []
+    def leases(self, key: str = "") -> dict[str, tuple[str, datetime]]:
+        # Only the org inventory needs every commit. For take/done GitHub
+        # matches prefixes, so discard sibling refs before loading metadata.
+        refs = rest(f"repos/{LEASE_REPO}/git/matching-refs/leases/{key}", paginate=False)
         out = {}
         for ref in refs:
+            if key and ref["ref"] != f"refs/leases/{key}":
+                continue
             commit = rest(f"repos/{LEASE_REPO}/git/commits/{ref['object']['sha']}", paginate=False)
             try:
                 meta = json.loads(commit["message"])
@@ -345,10 +344,11 @@ class GhBackend:
         return out
 
     def delete_lease(self, key: str) -> None:
+        # A retry could delete a new holder's lease if the first delete
+        # succeeded but its response was lost. Report the error instead.
         subprocess.run(
             ["gh", "api", "-X", "DELETE", f"repos/{LEASE_REPO}/git/refs/leases/{key}"],
-            capture_output=True,
-            text=True,
+            check=True,
         )
 
     # ---- board --------------------------------------------------------
