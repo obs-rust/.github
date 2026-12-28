@@ -27,7 +27,7 @@ Order, most urgent first:
   merge          a green, reviewed PR in a repo with no merge queue
   merge-local    a reviewed PR in a repo with no PR CI: run its tests, then merge
   rebase         a PR conflicts with or is behind its base
-  review         a ready PR has no review
+  review         a ready PR has no review or an active change request
   decide         an open decision-needed question
   triage         an issue nobody has checked against the definition of Ready
   stalled        a PR with no activity for 72 hours: ping, or take it over
@@ -110,9 +110,11 @@ HOW = {
     "pass: `gh pr merge <N> -R obs-rust/<repo> --squash` and say in a comment what you "
     "ran. Any fail: comment the output for the author.",
     "rebase": "`gh pr update-branch <N> --rebase`, or rebase by hand when it conflicts.",
-    "review": "Review it: correctness, RED then GREEN, required test tiers, the features "
+    "review": "If GitHub says CHANGES_REQUESTED, check the latest head against the findings. "
+    "Do not repeat unchanged feedback or merge until the change request clears. "
+    "Review it: correctness, RED then GREEN, required test tiers, the features "
     "ledger and AGENTS.md. Post a PR review; push mechanical fixups yourself. Then, if `uv run -m "
-    "workflow.coordinator checks <repo> <N>` exits 0: queue it (`--auto`), or in a repo with no merge queue, merge it now.",
+    "workflow.coordinator checks <repo> <N>` exiting 0: queue it (`--auto`), or in a repo with no merge queue, merge it now.",
     "decide": "Research it in the rules, docs and earlier decisions. Settled, or a safe "
     "reversible default: comment `Decided: ...`. Otherwise relabel "
     "human-review-needed with the options and a recommendation.",
@@ -163,16 +165,13 @@ def pr_task(item: Item, now: datetime) -> str | None:
         return "stalled" if now - item.updated >= timedelta(hours=STALLED_HOURS) else None
     if item.checks in ("FAILURE", "ERROR"):
         return "fix-ci"
-    if item.merge_state == "DIRTY":
-        # A PR that passed and got a review was in (or bound for) the queue.
-        return "requeue" if item.checks == "SUCCESS" else "rebase"
-    if item.merge_state == "BEHIND":
-        return "rebase"
-    if not item.merge_queue and not item.checks and item.merge_state in ("CLEAN", "UNSTABLE"):
-        return "merge-local" if item.reviews else "review"  # no CI will ever report
     # Approval-pending workflows contribute no check. A different workflow
     # can therefore report SUCCESS while the PR is still UNSTABLE (#8128).
-    if item.merge_queue and now - item.updated >= START_CI_GRACE:
+    if (
+        item.merge_queue
+        and item.merge_state not in ("DIRTY", "BEHIND")
+        and now - item.updated >= START_CI_GRACE
+    ):
         if not item.checks:
             return "start-ci"
         if (
@@ -182,6 +181,17 @@ def pr_task(item: Item, now: datetime) -> str | None:
             and now - item.updated < timedelta(hours=STALLED_HOURS)
         ):
             return "start-ci"
+    # GitHub can report CLEAN and SUCCESS despite an explicit change
+    # request (obs-studio#8145). Never recommend merging on that basis.
+    if item.review_decision == "CHANGES_REQUESTED":
+        return "stalled" if now - item.updated >= timedelta(hours=STALLED_HOURS) else "review"
+    if item.merge_state == "DIRTY":
+        # A PR that passed and got a review was in (or bound for) the queue.
+        return "requeue" if item.checks == "SUCCESS" else "rebase"
+    if item.merge_state == "BEHIND":
+        return "rebase"
+    if not item.merge_queue and not item.checks and item.merge_state in ("CLEAN", "UNSTABLE"):
+        return "merge-local" if item.reviews else "review"  # no CI will ever report
     if item.merge_state == "CLEAN" and item.checks == "SUCCESS":
         if item.merge_queue:
             return "enqueue"
