@@ -90,11 +90,14 @@ HOW = {
     "fix-ci": "Run still in progress (logs locked)? Skip it this tick. Read the failed job log. Flake: `gh run rerun <run> --failed`. Lint, format, "
     "a count or a ledger line: push a `fixup:` commit. A real failure in the PR's "
     "logic: comment the cause and the log line for the author.",
-    "start-ci": "No check has reported on this PR. A fork PR's runs wait for a maintainer: "
-    "`gh run list -R obs-rust/<repo> --branch <head> -w Pull -L 1` shows `action_required`. "
-    "Read the diff first (anything under .github/, ci/ or a build script runs on our runners); "
-    "then `gh api -X POST repos/obs-rust/<repo>/actions/runs/<run id>/approve`. A head "
-    "with no Pull run at all (or only a `startup_failure`): close and reopen the PR, then approve.",
+    "start-ci": "Check every workflow on the current head, not just Pull: "
+    "`gh api --paginate 'repos/obs-rust/<repo>/actions/runs?head_sha=<head-sha>'`. "
+    "An action_required Claim bot run can leave a green PR UNSTABLE (obs-studio#8128). "
+    "Inspect the diff and workflow, confirm the head is unchanged, then approve only safe "
+    "matching runs with `gh api -X POST repos/obs-rust/<repo>/actions/runs/<run id>/approve`. "
+    "Leave queued/running checks alone. If no approval is pending, inspect check details. "
+    "Only if Pull never started or had startup_failure "
+    "consider closing and reopening the PR.",
     "enqueue": "`gh pr merge <N> -R obs-rust/<repo> --auto`, then confirm it is queued: "
     '`gh api graphql -f query=\'{repository(owner:"obs-rust",name:"<repo>")'
     "{pullRequest(number:<N>){isInMergeQueue}}}'`.",
@@ -167,8 +170,18 @@ def pr_task(item: Item, now: datetime) -> str | None:
         return "rebase"
     if not item.merge_queue and not item.checks and item.merge_state in ("CLEAN", "UNSTABLE"):
         return "merge-local" if item.reviews else "review"  # no CI will ever report
-    if item.merge_queue and not item.checks and now - item.updated >= START_CI_GRACE:
-        return "start-ci"  # approval-pending runs report no checks, not PENDING
+    # Approval-pending workflows contribute no check. A different workflow
+    # can therefore report SUCCESS while the PR is still UNSTABLE (#8128).
+    if item.merge_queue and now - item.updated >= START_CI_GRACE:
+        if not item.checks:
+            return "start-ci"
+        if (
+            item.checks == "SUCCESS"
+            and item.merge_state == "UNSTABLE"
+            and item.reviews
+            and now - item.updated < timedelta(hours=STALLED_HOURS)
+        ):
+            return "start-ci"
     if item.merge_state == "CLEAN" and item.checks == "SUCCESS":
         if item.merge_queue:
             return "enqueue"
