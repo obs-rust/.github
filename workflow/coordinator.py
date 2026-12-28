@@ -165,6 +165,22 @@ def pr_task(item: Item, now: datetime) -> str | None:
         return "stalled" if now - item.updated >= timedelta(hours=STALLED_HOURS) else None
     if item.checks in ("FAILURE", "ERROR"):
         return "fix-ci"
+    # Approval-pending workflows contribute no check. A different workflow
+    # can therefore report SUCCESS while the PR is still UNSTABLE (#8128).
+    if (
+        item.merge_queue
+        and item.merge_state not in ("DIRTY", "BEHIND")
+        and now - item.updated >= START_CI_GRACE
+    ):
+        if not item.checks:
+            return "start-ci"
+        if (
+            item.checks == "SUCCESS"
+            and item.merge_state == "UNSTABLE"
+            and item.reviews
+            and now - item.updated < timedelta(hours=STALLED_HOURS)
+        ):
+            return "start-ci"
     # GitHub can report CLEAN and SUCCESS despite an explicit change
     # request (obs-studio#8145). Never recommend merging on that basis.
     if item.review_decision == "CHANGES_REQUESTED":
@@ -176,18 +192,6 @@ def pr_task(item: Item, now: datetime) -> str | None:
         return "rebase"
     if not item.merge_queue and not item.checks and item.merge_state in ("CLEAN", "UNSTABLE"):
         return "merge-local" if item.reviews else "review"  # no CI will ever report
-    # Approval-pending workflows contribute no check. A different workflow
-    # can therefore report SUCCESS while the PR is still UNSTABLE (#8128).
-    if item.merge_queue and now - item.updated >= START_CI_GRACE:
-        if not item.checks:
-            return "start-ci"
-        if (
-            item.checks == "SUCCESS"
-            and item.merge_state == "UNSTABLE"
-            and item.reviews
-            and now - item.updated < timedelta(hours=STALLED_HOURS)
-        ):
-            return "start-ci"
     if item.merge_state == "CLEAN" and item.checks == "SUCCESS":
         if item.merge_queue:
             return "enqueue"

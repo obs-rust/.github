@@ -75,6 +75,15 @@ class PullRequestTasks(Case):
         self.assertIn("reviewDecision", pages.call_args.args[3])
         later = self.w.now + timedelta(hours=coordinator.STALLED_HOURS)
         self.assertEqual(coordinator.pr_task(item, later), "stalled")
+        after_grace = self.w.now + coordinator.START_CI_GRACE
+        item.checks = ""
+        self.assertEqual(coordinator.pr_task(item, after_grace), "start-ci")
+        item.checks = "SUCCESS"
+        item.merge_state = "UNSTABLE"
+        self.assertEqual(coordinator.pr_task(item, after_grace), "start-ci")
+        item.merge_state = "DIRTY"
+        self.assertEqual(coordinator.pr_task(item, after_grace), "review")
+        item.merge_state = "CLEAN"
         item.merge_queue = False
         self.assertEqual(coordinator.pr_task(item, self.w.now), "review")
         item.checks = ""
