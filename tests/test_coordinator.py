@@ -185,6 +185,22 @@ class ForkPullRequests(Case):
         self.w.push(R, n)  # the runs were approved: checks are PENDING
         self.assertEqual(self.kinds(n), [])
 
+    def test_reviewed_green_but_unstable_pr_needs_other_workflows_checked(self):
+        # obs-studio#8128: Pull passed, but Claim bot awaited fork approval
+        # and did not register a check until approved.
+        n = self.w.open_pr(R, "alice")
+        self.w.review(R, n)
+        self.w.ci(R, n, True)
+        self.w.gh.x("UPDATE items SET merge_state='UNSTABLE' WHERE id=?", self.w.gh.node(R, n))
+        self.assertEqual(self.kinds(n), [])
+        self.w.advance(minutes=15)
+        self.assertEqual(self.kinds(n), ["start-ci"])
+        self.w.push(R, n)
+        self.w.advance(minutes=15)
+        self.assertEqual(self.kinds(n), [])  # pending checks need no approval
+        self.w.ci(R, n, True)
+        self.assertEqual(self.kinds(n), ["enqueue"])
+
     def test_start_ci_ranks_before_review(self):
         n = self.w.open_pr(R, "alice")
         self.w.no_ci(R, n)

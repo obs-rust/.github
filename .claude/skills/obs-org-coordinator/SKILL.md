@@ -133,6 +133,13 @@ locked branch ("protected branch hook declined"): take it out first
 then push with
 `--force-with-lease=<branch>:<old sha>` and `gh pr merge --auto` again.
 
+**Green checks but `UNSTABLE`:** search all pull-request workflows for the
+exact head SHA, not just `Pull`. On obs-studio#8128 all 53 reported checks
+passed while the separate Claim bot run still needed approval. Inspect the
+diff and the workflow before approving a matching `action_required` run.
+Never reopen a PR just because a separate workflow is waiting, or approve
+runs from old heads. Recheck the queue gate after the run finishes.
+
 ## 4. Reviewing
 
 Correctness, RED then GREEN, the repo's required test tiers, the features
