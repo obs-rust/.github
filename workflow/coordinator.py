@@ -91,11 +91,12 @@ HOW = {
     "a count or a ledger line: push a `fixup:` commit. A real failure in the PR's "
     "logic: comment the cause and the log line for the author.",
     "start-ci": "Check every workflow on the current head, not just Pull: "
-    "`gh run list -R obs-rust/<repo> --commit <head-sha> --event pull_request`. "
+    "`gh api --paginate 'repos/obs-rust/<repo>/actions/runs?head_sha=<head-sha>'`. "
     "An action_required Claim bot run can leave a green PR UNSTABLE (obs-studio#8128). "
     "Inspect the diff and workflow, confirm the head is unchanged, then approve only safe "
     "matching runs with `gh api -X POST repos/obs-rust/<repo>/actions/runs/<run id>/approve`. "
-    "Leave queued/running checks alone. Only if Pull never started or had startup_failure "
+    "Leave queued/running checks alone. If no approval is pending, inspect check details. "
+    "Only if Pull never started or had startup_failure "
     "consider closing and reopening the PR.",
     "enqueue": "`gh pr merge <N> -R obs-rust/<repo> --auto`, then confirm it is queued: "
     '`gh api graphql -f query=\'{repository(owner:"obs-rust",name:"<repo>")'
@@ -172,7 +173,14 @@ def pr_task(item: Item, now: datetime) -> str | None:
     # Approval-pending workflows contribute no check. A different workflow
     # can therefore report SUCCESS while the PR is still UNSTABLE (#8128).
     if item.merge_queue and now - item.updated >= START_CI_GRACE:
-        if not item.checks or (item.checks == "SUCCESS" and item.merge_state == "UNSTABLE"):
+        if not item.checks:
+            return "start-ci"
+        if (
+            item.checks == "SUCCESS"
+            and item.merge_state == "UNSTABLE"
+            and item.reviews
+            and now - item.updated < timedelta(hours=STALLED_HOURS)
+        ):
             return "start-ci"
     if item.merge_state == "CLEAN" and item.checks == "SUCCESS":
         if item.merge_queue:

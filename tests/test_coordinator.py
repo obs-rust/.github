@@ -201,6 +201,16 @@ class ForkPullRequests(Case):
         self.w.ci(R, n, True)
         self.assertEqual(self.kinds(n), ["enqueue"])
 
+    def test_possible_hidden_approval_does_not_mask_review_or_stall(self):
+        n = self.w.open_pr(R, "alice")
+        self.w.ci(R, n, True)
+        self.w.gh.x("UPDATE items SET merge_state='UNSTABLE' WHERE id=?", self.w.gh.node(R, n))
+        self.w.advance(minutes=15)
+        self.assertEqual(self.kinds(n), ["review"])
+        self.w.review(R, n)
+        self.w.advance(hours=coordinator.STALLED_HOURS)
+        self.assertEqual(self.kinds(n), ["stalled"])
+
     def test_start_ci_ranks_before_review(self):
         n = self.w.open_pr(R, "alice")
         self.w.no_ci(R, n)
