@@ -44,6 +44,47 @@ class Case(unittest.TestCase):
 
 
 class PullRequestTasks(Case):
+    def test_current_change_request_overrides_green_merge_advice(self):
+        from unittest.mock import patch
+
+        from workflow.gh import GhBackend
+
+        # obs-studio#8145 was CLEAN with a SUCCESS rollup and a live veto.
+        node = {
+            "id": "pr",
+            "number": 8145,
+            "title": "Docs",
+            "state": "OPEN",
+            "createdAt": self.w.now.isoformat(),
+            "updatedAt": self.w.now.isoformat(),
+            "closedAt": None,
+            "labels": {"nodes": []},
+            "assignees": {"nodes": []},
+            "isDraft": False,
+            "isInMergeQueue": False,
+            "mergeStateStatus": "CLEAN",
+            "reviews": {"nodes": [{"author": {"__typename": "User"}}]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]},
+            "reviewDecision": "CHANGES_REQUESTED",
+        }
+        backend = GhBackend()
+        backend.queued = {R}
+        with patch.object(backend, "_paged", side_effect=[[], [node]]) as pages:
+            (item,) = backend._repo_items("obs-rust", R)
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "review")
+        self.assertIn("reviewDecision", pages.call_args.args[3])
+        later = self.w.now + timedelta(hours=coordinator.STALLED_HOURS)
+        self.assertEqual(coordinator.pr_task(item, later), "stalled")
+        item.merge_queue = False
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "review")
+        item.checks = ""
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "review")
+        item.checks = "FAILURE"
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "fix-ci")
+        item.checks = "SUCCESS"
+        item.review_decision = "APPROVED"
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "merge")
+
     def test_green_pr_is_enqueued_then_leaves_the_list(self):
         n = self.green_pr()
         self.assertEqual(self.kinds(n), ["enqueue"])

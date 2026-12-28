@@ -429,7 +429,7 @@ class GhBackend:
             "pullRequests",
             common
             + """
-            isDraft isInMergeQueue mergeQueueEntry { state } mergeStateStatus reviews(first: 20) { nodes { author { __typename } } }
+            isDraft isInMergeQueue mergeQueueEntry { state } mergeStateStatus reviewDecision reviews(first: 20) { nodes { author { __typename } } }
             commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }""",
             volatile="states: OPEN",
         )
@@ -459,6 +459,7 @@ class GhBackend:
                     in_queue=n["isInMergeQueue"],
                     queue_state=(n.get("mergeQueueEntry") or {}).get("state", ""),
                     merge_state=n["mergeStateStatus"],
+                    review_decision=n.get("reviewDecision") or "",
                     checks=rollup.get("state", ""),
                     reviews=human_reviews(n["reviews"]["nodes"]),
                     merge_queue=repo in self.queued,

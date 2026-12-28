@@ -75,6 +75,7 @@ class Item:
     sub_issues: int = 0  # a tracker issue has sub-issues
     merge_queue: bool = True  # the repo's default branch has a merge queue
     queue_state: str = ""  # mergeQueueEntry.state while queued: UNMERGEABLE blocks those behind
+    review_decision: str = ""  # Current GitHub verdict, not a historical review.
 
 
 @dataclass

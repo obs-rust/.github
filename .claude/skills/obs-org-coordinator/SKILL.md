@@ -59,7 +59,7 @@ coordinator holds, and orders them:
 | `merge` | green and reviewed, in a repo with **no** merge queue | `gh pr merge <N> -R <repo> --squash` |
 | `merge-local` | reviewed, in a repo with **no PR CI** | run the repo's tests and lint on the PR head yourself; all pass: squash-merge and say what you ran |
 | `rebase` | conflicts or is behind | `gh pr update-branch <N> --rebase`, or by hand |
-| `review` | no review yet | review it (§4); then queue it, or merge it in a repo with no queue |
+| `review` | no review yet or changes requested | review it (§4); then queue it, or merge it in a repo with no queue |
 | `decide` | `decision-needed` | §5 |
 | `triage` | not yet checked against the definition of Ready | §6 |
 | `stalled` | a PR silent for 72 h | ask the author; a handed-off PR or one silent 7 days: take over the mechanical part |
@@ -141,6 +141,12 @@ Never reopen a PR just because a separate workflow is waiting, or approve
 runs from old heads. Recheck the queue gate after the run finishes.
 
 ## 4. Reviewing
+
+**Check the current review decision before merging.** On obs-studio#8145,
+GitHub returned `CLEAN` and `SUCCESS` alongside `CHANGES_REQUESTED`. Compare
+the latest head with the requested corrections. Avoid repeating feedback on
+an unchanged head, and do not queue or merge while the request is active.
+A historical change request superseded by approval is not a hold.
 
 Correctness, RED then GREEN, the repo's required test tiers, the features
 ledger, the repo's AGENTS.md. Post the findings as a PR review. Fix small
