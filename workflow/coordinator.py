@@ -111,6 +111,7 @@ HOW = {
     "ran. Any fail: comment the output for the author.",
     "rebase": "`gh pr update-branch <N> --rebase`, or rebase by hand when it conflicts.",
     "review": "If GitHub says CHANGES_REQUESTED, check the latest head against the findings. "
+    "If already queued, recheck the live head and verdict before holding it out of the queue. "
     "Do not repeat unchanged feedback or merge until the change request clears. "
     "Review it: correctness, RED then GREEN, required test tiers, the features "
     "ledger and AGENTS.md. Post a PR review; push mechanical fixups yourself. Then, if `uv run -m "
@@ -159,6 +160,9 @@ def pr_task(item: Item, now: datetime) -> str | None:
     if item.labels & board.DECISION_LABELS:
         return None  # its question is the task (decide / escalated)
     if item.in_queue:
+        # A review can arrive after enqueue without GitHub removing the PR.
+        if item.review_decision == "CHANGES_REQUESTED":
+            return "review"
         # A failing merge group fails every entry behind it until fixed.
         return "requeue" if item.queue_state == "UNMERGEABLE" else None
     if item.draft:

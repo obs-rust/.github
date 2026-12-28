@@ -167,6 +167,22 @@ class PullRequestTasks(Case):
         self.w.push(R, n)
         self.assertEqual(self.kinds(n), [])
 
+    def test_change_request_after_enqueue_needs_review_not_requeue(self):
+        # obs-studio#8130 remained in the queue with CHANGES_REQUESTED.
+        n = self.green_pr()
+        self.w.enqueue(R, n)
+        (item,) = self.w.gh.items("obs-rust")
+        item.review_decision = "CHANGES_REQUESTED"
+        for state in ("QUEUED", "AWAITING_CHECKS", "UNMERGEABLE"):
+            with self.subTest(state=state):
+                item.queue_state = state
+                work = coordinator.tasks([item], [], self.w.now)
+                self.assertEqual([task.kind for task in work], ["review"])
+        item.review_decision = "APPROVED"
+        self.assertEqual(coordinator.pr_task(item, self.w.now), "requeue")
+        item.queue_state = "AWAITING_CHECKS"
+        self.assertIsNone(coordinator.pr_task(item, self.w.now))
+
     def test_queued_pr_needs_nothing(self):
         n = self.green_pr()
         self.w.enqueue(R, n)

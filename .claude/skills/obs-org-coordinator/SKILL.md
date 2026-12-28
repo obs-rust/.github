@@ -148,6 +148,13 @@ the latest head with the requested corrections. Avoid repeating feedback on
 an unchanged head, and do not queue or merge while the request is active.
 A historical change request superseded by approval is not a hold.
 
+A request can arrive **after enqueue** (obs-studio#8130). GitHub may leave
+that PR in the queue even with `CHANGES_REQUESTED`. Under the review lease,
+verify the live head, decision and queue membership. If the blocking finding
+still applies to that head, dequeue it using §3 and notify the author. Do not
+requeue until the review hold clears and the normal checks pass. A comment
+alone is not an active change request.
+
 Correctness, RED then GREEN, the repo's required test tiers, the features
 ledger, the repo's AGENTS.md. Post the findings as a PR review. Fix small
 mechanical issues yourself as a fixup commit; leave design to the author.
